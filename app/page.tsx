@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { Brand } from "@/components/brand";
+import { OnboardingLink } from "@/components/onboarding-link";
 
 const launches = [
   { name: "Studio 2.0", category: "Product release", state: "In progress", progress: 67, color: "mint", initials: "S" },
@@ -12,7 +12,7 @@ export default function Home() {
     <main className="landing min-h-screen">
       <header className="site-header mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-6 lg:px-12">
         <Brand />
-        <Link href="/onboarding" className="text-sm font-semibold text-teal-100 hover:text-white">Onboarding <span aria-hidden="true">↗</span></Link>
+        <OnboardingLink />
       </header>
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-16 sm:py-24 lg:grid-cols-[0.9fr_1fr] lg:px-12 lg:py-32">
         <div>
@@ -23,9 +23,7 @@ export default function Home() {
           <p className="mt-6 max-w-lg text-lg leading-8 text-slate-300">
             OnboardIQ explores how onboarding affects activation in Launchboard, a workspace for planning releases, organizing tasks, and keeping your team on track.
           </p>
-          <Link className="button button-primary mt-8" href="/onboarding">
-            Start onboarding <span aria-hidden="true">→</span>
-          </Link>
+          <OnboardingLink primary />
         </div>
         <figure aria-label="Launchboard workspace preview" className="product-preview overflow-hidden rounded-3xl border border-white/15 p-3">
           <div className="rounded-2xl bg-[#f6f8f7] p-5 text-slate-950 sm:p-7">

@@ -1,8 +1,12 @@
 const identityKey = "onboardiq:anonymous-id";
 
+export function readAnonymousIdentity() {
+  return localStorage.getItem(identityKey);
+}
+
 export async function getAnonymousIdentity() {
   function readOrCreateIdentity() {
-    const saved = localStorage.getItem(identityKey);
+    const saved = readAnonymousIdentity();
     if (saved) return saved;
 
     const identity = crypto.randomUUID();
@@ -10,6 +14,6 @@ export async function getAnonymousIdentity() {
     return identity;
   }
 
-  return localStorage.getItem(identityKey) ||
+  return readAnonymousIdentity() ||
     (navigator.locks ? navigator.locks.request(identityKey, readOrCreateIdentity) : readOrCreateIdentity());
 }

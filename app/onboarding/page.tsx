@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useFlagsmithConnection } from "@/components/app-flagsmith-provider";
+import { useOnboardingCompletion } from "@/components/onboarding-link";
 import { Workspace } from "@/components/workspace";
 import { goals, openWorkspace, roles, teamSizes, type Profile, type Session } from "@/lib/launchboard";
 import { experimentKey, type OnboardingAssignment, type OnboardingVariant } from "@/lib/analytics";
@@ -64,8 +65,14 @@ function PreviewLinks({ current }: { current?: OnboardingVariant }) {
 }
 
 function ExperimentOnboarding() {
+  const completed = useOnboardingCompletion();
+  const router = useRouter();
   const connection = useFlagsmithConnection();
-  if (connection === "loading") return <LoadingOnboarding />;
+  useEffect(() => {
+    if (completed) router.replace("/dashboard");
+  }, [completed, router]);
+
+  if (completed !== false || connection === "loading") return <LoadingOnboarding />;
   if (connection === "ready") return <EvaluatedOnboarding />;
   return <FallbackOnboarding>We couldn’t connect to onboarding assignment. You can continue with guided setup.</FallbackOnboarding>;
 }
@@ -130,6 +137,7 @@ function OnboardingFlow({ variant, assignment }: { variant: OnboardingVariant; a
   const [step, setStep] = useState(0);
   const [profile, setProfile] = useState<Partial<Profile>>({});
   const [error, setError] = useState("");
+  const [opening, setOpening] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const moveFocus = useRef(false);
   const question = questions[step - 1];
@@ -142,11 +150,15 @@ function OnboardingFlow({ variant, assignment }: { variant: OnboardingVariant; a
     }
   }, [step]);
 
-  function enter(session: Session) {
+  async function enter(session: Session) {
+    if (opening) return;
+    setOpening(true);
+    setError("");
     try {
-      openWorkspace(session);
-      router.replace("/dashboard");
+      await openWorkspace(session);
+      router.replace(session.assignment.source === "preview" ? "/dashboard?preview=1" : "/dashboard");
     } catch {
+      setOpening(false);
       setError("Launchboard could not open this workspace. Check your browser storage and try again.");
     }
   }
@@ -199,9 +211,9 @@ function OnboardingFlow({ variant, assignment }: { variant: OnboardingVariant; a
             </dl>
           )}
           <div className="mt-7 flex flex-wrap gap-3">
-            {!instant && step > 0 && <button type="button" className="button button-secondary" onClick={() => { moveFocus.current = true; setStep(step - 1); }}>Back</button>}
-            <button type="submit" className="button button-primary" disabled={!instant && Boolean(question && !profile[question.field])}>
-              {instant || step === 4 ? "Enter workspace" : step === 0 ? "Get started" : "Continue"} <span aria-hidden="true">→</span>
+          {!instant && step > 0 && <button type="button" className="button button-secondary" disabled={opening} onClick={() => { moveFocus.current = true; setStep(step - 1); }}>Back</button>}
+          <button type="submit" className="button button-primary" disabled={opening || (!instant && Boolean(question && !profile[question.field]))}>
+            {opening ? "Opening workspace…" : instant || step === 4 ? "Enter workspace" : step === 0 ? "Get started" : "Continue"} <span aria-hidden="true">→</span>
             </button>
           </div>
           {error && <p role="alert" className="mt-4 text-sm text-red-800">{error}</p>}

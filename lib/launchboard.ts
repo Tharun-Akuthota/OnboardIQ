@@ -1,5 +1,5 @@
 import { activationEvent, activationTimestampForDelivery, experimentKey, recordLaunchActivation, type LaunchActivation, type OnboardingAssignment, type OnboardingVariant } from "@/lib/analytics";
-import { getAnonymousIdentity } from "@/lib/anonymous-identity";
+import { getAnonymousIdentity, readAnonymousIdentity } from "@/lib/anonymous-identity";
 
 export const roles = ["Founder", "Product Manager", "Developer", "Designer", "Other"] as const;
 export const teamSizes = ["Just me", "2–5", "6–20", "20+"] as const;
@@ -18,6 +18,7 @@ export type WorkspaceData = { name: string; launches: Launch[]; tasks: Task[]; a
 
 type BrowserData = {
   workspaces: Partial<Record<OnboardingVariant, WorkspaceData>>;
+  completedOnboarding?: Session;
   firstLaunchId?: string;
   pendingActivation?: LaunchActivation & { environmentKey?: string; attempts: number; retryAt: number; deliveryTimestamp?: number };
 };
@@ -34,19 +35,41 @@ export const members = [
   { id: "sam", name: "Sam Okafor", role: "Go-to-Market", initials: "SO", color: "blue" },
 ] as const;
 
-export function openWorkspace(session: Session) {
-  sessionStorage.setItem(sessionKey, JSON.stringify(session));
+export async function openWorkspace(session: Session) {
+  if (session.assignment.source === "preview") {
+    sessionStorage.setItem(sessionKey, JSON.stringify(session));
+    return;
+  }
+  await loadWorkspace(session);
 }
 
-export function readSession(): Session | null {
+function readTabSession() {
   const saved = sessionStorage.getItem(sessionKey);
-  if (!saved) return null;
-  const session = JSON.parse(saved) as WorkspaceProfile & { assignment?: OnboardingAssignment };
-  // Sessions saved before experiment integration belong to the developer preview.
-  if (session.assignment && session.assignment.source !== "preview") {
+  return saved ? JSON.parse(saved) as WorkspaceProfile & { assignment?: OnboardingAssignment } : null;
+}
+
+export function readCompletedOnboarding(): Session | null {
+  const identity = readAnonymousIdentity();
+  const completed = identity && readData(storageKey(identity, false)).completedOnboarding;
+  if (completed) return completed;
+
+  // Recover real onboarding sessions saved before completion moved to workspace storage.
+  const session = readTabSession();
+  if (session?.assignment && session.assignment.source !== "preview" &&
+    (session.assignment.source !== "experiment" || session.assignment.identity === identity)) {
     return { ...session, assignment: session.assignment };
   }
-  return process.env.NODE_ENV === "development" ? { ...session, assignment: { source: "preview" } } : null;
+  return null;
+}
+
+export function readSession(preview = false): Session | null {
+  if (process.env.NODE_ENV === "development" && preview) {
+    const session = readTabSession();
+    return session && (!session.assignment || session.assignment.source === "preview")
+      ? { ...session, assignment: { source: "preview" } }
+      : null;
+  }
+  return readCompletedOnboarding();
 }
 
 function readData(key: string): BrowserData {
@@ -142,7 +165,8 @@ async function updateWorkspace(
     const key = storageKey(identity, preview);
     const data = readData(key);
     const existing = data.workspaces[session.variant];
-    if (existing && !change) return existing;
+    const rememberCompletion = !preview && !data.completedOnboarding && !change;
+    if (existing && !change && !rememberCompletion) return existing;
 
     const current = existing ?? (session.variant === "instant"
       ? sampleWorkspace()
@@ -152,6 +176,7 @@ async function updateWorkspace(
     const firstLaunchId = !preview && !data.firstLaunchId ? launchId : undefined;
 
     data.workspaces[session.variant] = workspace;
+    if (rememberCompletion) data.completedOnboarding = session;
     if (firstLaunchId) data.firstLaunchId = firstLaunchId;
     const activation = firstLaunchId && assignment.source === "experiment" && assignment.identity === identity
       ? {

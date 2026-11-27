@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Workspace } from "@/components/workspace";
 import { CreateLaunchForm, CreateTaskForm, Dialog, EditLaunchForm } from "@/components/launchboard/forms";
 import { Icon, LaunchCards, LaunchProgress, Metrics, RecentActivity, Tasks, Team } from "@/components/launchboard/views";
@@ -34,23 +35,36 @@ type View = typeof navigation[number]["id"];
 type Modal = { kind: "launch" | "task" } | { kind: "edit"; launch: Launch };
 type Initial = { session: Session; workspace: WorkspaceData } | { error: string };
 
-async function initialize(): Promise<Initial> {
-  const session = readSession();
+async function initialize(preview: boolean): Promise<Initial> {
+  const session = readSession(preview);
   if (!session) return { error: "Complete onboarding to open Launchboard." };
   return { session, workspace: await loadWorkspace(session) };
 }
 
 export default function DashboardPage() {
+  return process.env.NODE_ENV === "development" ? (
+    <Suspense fallback={<Workspace><p role="status">Opening Launchboard…</p></Workspace>}>
+      <DevelopmentDashboard />
+    </Suspense>
+  ) : <Dashboard />;
+}
+
+function DevelopmentDashboard() {
+  const preview = useSearchParams().get("preview") === "1";
+  return <Dashboard key={String(preview)} preview={preview} />;
+}
+
+function Dashboard({ preview = false }: { preview?: boolean }) {
   const [initial, setInitial] = useState<Initial>();
   useEffect(() => {
     let mounted = true;
-    void initialize()
+    void initialize(preview)
       .then((loaded) => { if (mounted) setInitial(loaded); })
       .catch(() => {
         if (mounted) setInitial({ error: "Launchboard could not load your workspace. Check your browser storage and try again." });
       });
     return () => { mounted = false; };
-  }, []);
+  }, [preview]);
 
   if (!initial || "error" in initial) {
     return <Workspace>{initial ? (
