@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { categories, evidenceLabels, type Decision, type History, type Insight, type Proposal, type Snapshot, type Turn } from "@/lib/analyst/contract";
+import { categories, evidenceLabels, initialSummaryQuestion, type Decision, type History, type Insight, type Proposal, type Snapshot, type Turn } from "@/lib/analyst/contract";
 
 const prompts = [
-  "Summarize this experiment for a product manager.",
+  initialSummaryQuestion,
   "What do the conversion rates tell us?",
   "Is there enough evidence to declare a winner?",
   "Are there any tracking or configuration risks?",
@@ -45,7 +45,15 @@ export function ExperimentAnalyst() {
       body: payload ? JSON.stringify(payload) : undefined,
       cache: "no-store",
     });
-    const data = await response.json() as ResponseData;
+    const body = await response.text();
+    if (response.status === 504 && (
+      response.headers.get("x-vercel-error") === "FUNCTION_INVOCATION_TIMEOUT" || body.includes("FUNCTION_INVOCATION_TIMEOUT")
+    )) {
+      throw new Error("Vercel reached its function time limit. Try again. The Flagsmith snapshot is still available.");
+    }
+    let data: ResponseData;
+    try { data = JSON.parse(body) as ResponseData; }
+    catch { throw new Error("The analyst could not read the server response. Try again."); }
     if (!response.ok) throw new Error(data.error || "The analyst request failed.");
     return data;
   }

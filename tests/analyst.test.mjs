@@ -28,6 +28,7 @@ function load(file) {
 
 const { getExperiment, normalizeExperiment, readFlagsmith } = load("lib/analyst/data");
 const { analyze } = load("lib/analyst/agent");
+const { initialSummaryQuestion } = load("lib/analyst/contract");
 const { createProposal, decideProposal } = load("lib/analyst/approval");
 const api = load("app/api/analyst/route");
 
@@ -168,12 +169,52 @@ async function withGemini(mock, run, settings = {}) {
       assert.equal(endpoint.hostname, "generativelanguage.googleapis.com");
       assert.match(endpoint.pathname, /:generateContent$/);
       assert.equal(new Headers(options.headers).get("x-goog-api-key"), "fixture");
-      return mock(endpoint, JSON.parse(options.body));
+      return mock(endpoint, JSON.parse(options.body), options.signal);
     };
     try { return await run(); }
     finally { globalThis.fetch = original; }
   });
 }
+
+test("the initial summary uses one Gemini request with the snapshot and no history", async () => {
+  const experiment = await getExperiment(async (suffix) => suffix ? results : config);
+  const timings = [];
+  let requests = 0;
+  const answer = await withGemini((_, body) => {
+    requests++;
+    assert.equal(body.tools, undefined);
+    assert.equal(body.generationConfig.responseMimeType, "application/json");
+    const context = JSON.parse(body.contents[0].parts[0].text);
+    assert.equal(context.snapshot.id, 599);
+    assert.equal(context.history, undefined);
+    return response(evidence);
+  }, () => analyze(initialSummaryQuestion, [], experiment, (event, detail) => timings.push([event, detail.stage])));
+  assert.equal(requests, 1);
+  assert.equal(answer.category, "continue");
+  assert.deepEqual(timings, [
+    ["gemini-request-started", "structured-analysis"],
+    ["gemini-response-received", "structured-analysis"],
+  ]);
+});
+
+test("the internal analysis deadline aborts the SDK request and has a distinct error", async (t) => {
+  const experiment = await getExperiment(async (suffix) => suffix ? results : config);
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    assert.equal(ms, 40_000);
+    return deadline.signal;
+  });
+  let requests = 0;
+  await assert.rejects(withGemini((_, body, signal) => {
+    requests++;
+    if (requests === 1) return tool("get_experiment_snapshot");
+    assert.ok(signal);
+    deadline.abort(new DOMException("Fixture analysis deadline", "TimeoutError"));
+    signal.throwIfAborted();
+    assert.fail("The deadline must propagate to the Gemini fetch");
+  }, () => analyze("Review previous results", [], experiment)), { status: 504, message: /internal time limit/ });
+  assert.equal(requests, 2);
+});
 
 test("Gemini uses the snapshot tool, preserves thought signatures, and validates a contextual response", async () => {
   const experiment = await getExperiment(async (suffix) => suffix ? results : config);
@@ -234,7 +275,7 @@ test("Gemini errors are actionable, sanitized, and do not retry against exhauste
     [429, "Quota exhausted", /rate or quota limit/],
     [404, "Model unavailable", /GEMINI_ANALYST_MODEL/],
     [503, "Backend temporarily down", /temporarily unavailable/],
-    [504, "Upstream deadline exceeded", /timed out/],
+    [504, "Upstream deadline exceeded", /Gemini API reported a timeout/],
   ]) {
     let requests = 0;
     await assert.rejects(withGemini((url) => {

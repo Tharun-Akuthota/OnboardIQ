@@ -1,5 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-import { analyze } from "@/lib/analyst/agent";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { analyze, type AnalystTiming } from "@/lib/analyst/agent";
 import { createProposal, decideProposal } from "@/lib/analyst/approval";
 import type { Turn } from "@/lib/analyst/contract";
 import { AnalystError, getExperiment } from "@/lib/analyst/data";
@@ -10,6 +10,23 @@ export const maxDuration = 60;
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+
+function requestTiming(method: "GET" | "POST"): AnalystTiming {
+  const requestId = randomUUID();
+  const started = performance.now();
+  const timing: AnalystTiming = (event, details) => {
+    console.info("[analyst:timing]", { requestId, method, event, elapsedMs: Math.round(performance.now() - started), ...details });
+  };
+  timing("api-request-started");
+  return timing;
+}
+
+async function timedSnapshot(timing: AnalystTiming) {
+  const started = performance.now();
+  const experiment = await getExperiment();
+  timing("snapshot-fetched", { durationMs: Math.round(performance.now() - started) });
+  return experiment;
+}
 
 function authenticate(request: Request) {
   const secret = process.env.ANALYST_ACCESS_TOKEN?.trim();
@@ -26,15 +43,19 @@ function failure(error: unknown) {
 }
 
 export async function GET(request: Request) {
+  const timing = requestTiming("GET");
   try {
     authenticate(request);
-    return json(await getExperiment());
+    return json(await timedSnapshot(timing));
   } catch (error) {
     return failure(error);
+  } finally {
+    timing("api-request-completed");
   }
 }
 
 export async function POST(request: Request) {
+  const timing = requestTiming("POST");
   try {
     authenticate(request);
     const body = await request.text();
@@ -55,12 +76,14 @@ export async function POST(request: Request) {
         typeof turn.content !== "string" || turn.content.length > 1200)) {
       throw new AnalystError("Ask an experiment question of up to 400 characters.", 400);
     }
-    const experiment = await getExperiment();
-    const insight = await analyze(value.question.trim(), (value.history as Turn[]).map(({ role, content }) => ({ role, content })), experiment);
+    const experiment = await timedSnapshot(timing);
+    const insight = await analyze(value.question.trim(), (value.history as Turn[]).map(({ role, content }) => ({ role, content })), experiment, timing);
     const proposal = insight.action === "rehearse_rollout" && experiment.snapshot.rollout !== null
       ? createProposal(experiment.snapshot.rollout) : null;
     return json({ ...experiment, insight, proposal });
   } catch (error) {
     return failure(error);
+  } finally {
+    timing("api-request-completed");
   }
 }

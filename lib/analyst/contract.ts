@@ -1,3 +1,4 @@
+export const initialSummaryQuestion = "Summarize this experiment for a product manager.";
 export const variantKeys = ["guided", "instant"] as const;
 export type VariantKey = typeof variantKeys[number];
 
