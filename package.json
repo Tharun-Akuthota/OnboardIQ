@@ -2,14 +2,19 @@
   "name": "onboardiq",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test tests/analyst.test.mjs"
   },
   "dependencies": {
     "@flagsmith/flagsmith": "12.6.0",
+    "@google/genai": "3.6.1",
     "next": "16.1.1",
     "react": "19.2.3",
     "react-dom": "19.2.3"

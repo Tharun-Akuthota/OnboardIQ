@@ -169,6 +169,7 @@ function Launchboard({ session, initial }: { session: Session; initial: Workspac
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
           {process.env.NODE_ENV === "development" && session.assignment.source === "preview" && <span className="preview-pill">Development preview</span>}
           <span>{session.variant === "guided" ? "Guided onboarding" : "Instant onboarding"}</span>
+          <Link href="/analyst" className="ml-auto font-semibold text-teal-800 underline underline-offset-4">Experiment analyst</Link>
         </div>
         <header className="mt-5 flex flex-wrap items-end justify-between gap-3">
           <div>
